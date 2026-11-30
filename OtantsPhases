@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Octonion 8-Octant Model & Quantum Coherence</title>
+<style>
+  body { margin: 0; background: #07090e; color: #e2e8f0; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+  canvas { border-radius: 12px; background: radial-gradient(circle, #111827 0%, #05070a 100%); box-shadow: 0 20px 50px rgba(0,0,0,0.85); cursor: grab; max-width: 95vw; max-height: 78vh; }
+  canvas:active { cursor: grabbing; }
+  .hud { margin-top: 12px; display: flex; gap: 10px; align-items: center; }
+  button { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #38bdf8; color: #0f172a; }
+  span { font-size: 12px; color: #64748b; }
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="540"></canvas>
+<div class="hud">
+  <button id="tBtn">Pause</button>
+  <button id="bBtn">Trigger Coherence Burst</button>
+  <span>Drag to rotate 3D Octants</span>
+</div>
+<script>
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+let playing = true, t = 0, last = performance.now(), burst = 0;
+let rx = -0.42, ry = -0.62, drag = false, pm = {x:0, y:0};
+
+c.onmousedown = e => { drag = true; pm = {x:e.clientX, y:e.clientY}; };
+window.onmouseup = () => drag = false;
+window.onmousemove = e => { if(!drag) return; ry += (e.clientX-pm.x)*0.008; rx += (e.clientY-pm.y)*0.008; pm = {x:e.clientX, y:e.clientY}; };
+document.getElementById('tBtn').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; if(playing) last = performance.now(); };
+document.getElementById('bBtn').onclick = () => burst = 1.0;
+
+function proj(x, y, z) {
+  const y1 = -y;
+  const x2 = x*Math.cos(ry) - z*Math.sin(ry), z2 = x*Math.sin(ry) + z*Math.cos(ry);
+  const y3 = y1*Math.cos(rx) - z2*Math.sin(rx), z3 = y1*Math.sin(rx) + z2*Math.cos(rx);
+  const s = 680 / (680 + z3 + 420);
+  return { x: c.width/2 + x2*s, y: c.height/2 + y3*s, s };
+}
+
+const octs = [
+  {sx:1,sy:1,sz:1,l:"Real (+,+,+)",m:1,p:0}, {sx:-1,sy:1,sz:1,l:"e1 (-,+,+)",m:0,p:0.0},
+  {sx:1,sy:-1,sz:1,l:"e2 (+,-,+)",m:0,p:1.1}, {sx:1,sy:1,sz:-1,l:"e3 (+,+,-)",m:0,p:2.2},
+  {sx:-1,sy:-1,sz:1,l:"e4 (-,-,+)",m:0,p:3.3}, {sx:-1,sy:1,sz:-1,l:"e5 (-,+,-)",m:0,p:4.4},
+  {sx:1,sy:-1,sz:-1,l:"e6 (+,-,-)",m:0,p:5.5}, {sx:-1,sy:-1,sz:-1,l:"e7 (-,-,-)",m:0,p:0.7}
+];
+
+function loop(now) {
+  if (playing) { const dt = (now-last)*0.001; t += dt; burst = Math.max(0, burst - dt*0.6); }
+  last = now;
+  ctx.clearRect(0, 0, c.width, c.height);
+  const B = 155;
+
+  // Axes
+  [[[-B,0,0],[B,0,0],"+X"], [[0,-B,0],[0,B,0],"+Y"], [[0,0,-B],[0,0,B],"+Z"]].forEach(a => {
+    const p1 = proj(...a[0]), p2 = proj(...a[1]);
+    ctx.strokeStyle = 'rgba(148,163,184,0.35)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif'; ctx.fillText(a[2], p2.x+6, p2.y+4);
+  });
+
+  const coh = Math.min(1.0, Math.pow(0.5 + 0.5*Math.sin(t*1.15), 4) + burst);
+  const pOrig = proj(0,0,0);
+
+  // 7 Imaginary Octants
+  octs.forEach(o => {
+    if (o.m) return;
+    const cx = o.sx*B*0.52, cy = o.sy*B*0.52, cz = o.sz*B*0.52;
+    const w = Math.sin(t*3.0*(1-coh*0.6) + o.p*(1-coh));
+    const pc = proj(cx, cy, cz), r = Math.max(4, (18 + w*6)*pc.s);
+
+    ctx.strokeStyle = coh > 0.65 ? `rgba(56,189,248,${0.25+coh*0.55})` : 'rgba(129,140,248,0.28)';
+    ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(pc.x, pc.y, r, 0, Math.PI*2); ctx.stroke();
+
+    if (coh > 0.35) {
+      ctx.strokeStyle = `rgba(56,189,248,${(coh-0.35)*0.85})`;
+      ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(pc.x, pc.y); ctx.lineTo(pOrig.x, pOrig.y); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.fillStyle = 'rgba(148,163,184,0.65)'; ctx.font = '11px sans-serif'; ctx.fillText(o.l, pc.x-24, pc.y+r+14);
+  });
+
+  // 1st Octant (+,+,+) Frame
+  const pts = [[0,0,0],[B,0,0],[B,B,0],[0,B,0],[0,0,B],[B,0,B],[B,B,B],[0,B,B]];
+  const eds = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  ctx.strokeStyle = `rgba(251,191,36,${0.35+coh*0.55})`; ctx.lineWidth = 1.8;
+  eds.forEach(([a,b]) => { const p1=proj(...pts[a]), p2=proj(...pts[b]); ctx.beginPath(); ctx.moveTo(p1.x,p1.y); ctx.lineTo(p2.x,p2.y); ctx.stroke(); });
+  const pL = proj(B*0.65, B*0.92, B*0.65);
+  ctx.fillStyle = '#fbbf24'; ctx.font = '600 13px sans-serif'; ctx.fillText("1st Octant (+,+,+): Manifest Real Phase", pL.x-40, pL.y-10);
+
+  // Chiral Axis
+  const pB = proj(-B*0.85,-B*0.85,-B*0.85), pF = proj(B*0.95,B*0.95,B*0.95);
+  ctx.strokeStyle = 'rgba(244,63,94,0.55)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pB.x,pB.y); ctx.lineTo(pF.x,pF.y); ctx.stroke();
+
+  // Left-handed Helical Emergence
+  const s3 = 1/Math.sqrt(3), s2 = 1/Math.sqrt(2), s6 = 1/Math.sqrt(6);
+  for (let i = 0; i < 48; i++) {
+    const f = i/48, ang = f*Math.PI*6 - t*5.0, d = f*B*0.82*(0.25+coh*0.75), hr = (1-f*0.6)*26*coh;
+    const ox = (-s2*Math.cos(ang) - s6*Math.sin(ang))*hr;
+    const oy = ( s2*Math.cos(ang) - s6*Math.sin(ang))*hr;
+    const oz = ( 2*s6*Math.sin(ang))*hr;
+    const pt = proj(d*s3+ox, d*s3+oy, d*s3+oz);
+    ctx.fillStyle = coh > 0.65 ? `rgba(251,191,36,${0.3+f*0.7})` : 'rgba(56,189,248,0.25)';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, (2.2+coh*2.5)*pt.s, 0, Math.PI*2); ctx.fill();
+  }
+
+  // Projected Quantum Event Node
+  if (coh > 0.6) {
+    const td = B*0.82*(0.25+coh*0.75)*s3, pT = proj(td,td,td), pr = (10+Math.sin(t*12)*3)*coh*pT.s;
+    const g = ctx.createRadialGradient(pT.x, pT.y, 1, pT.x, pT.y, pr*2.2);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.4, 'rgba(251,191,36,0.85)'); g.addColorStop(1, 'rgba(251,191,36,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(pT.x, pT.y, pr*2.2, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#fef08a'; ctx.font = '600 12px sans-serif'; ctx.fillText("Quantum Event Projected! (Left-Handed Emergence)", pT.x+14, pT.y);
+  }
+
+  // HUD Text & Gauge
+  ctx.fillStyle = '#f8fafc'; ctx.font = '600 18px sans-serif'; ctx.fillText("Octonion (𝕆) 8-Octant Space: Emergence of Quantum Discreteness", 26, 36);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '400 13.5px sans-serif'; ctx.fillText("7 Imaginary Octants (e1–e7) align in phase → Left-handed spiral projects a discrete quantum event into (+,+,+)", 26, 58);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '600 13px sans-serif'; ctx.fillText(`7-Octant Coherence: ${Math.round(coh*100)}%`, 26, c.height-22);
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(210, c.height-33, 220, 12);
+  ctx.fillStyle = coh > 0.65 ? '#fbbf24' : '#38bdf8'; ctx.fillRect(210, c.height-33, 220*coh, 12);
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
