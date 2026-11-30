@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>From Maxwell's Hexagon to Logarithmic Spiral (136 + 1 + ∇)</title>
+<style>
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #090b10;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    overflow: hidden;
+  }
+  canvas {
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+    border-radius: 12px;
+    background: radial-gradient(circle at center, #131824 0%, #07090d 100%);
+    max-width: 95vw;
+    max-height: 78vh;
+  }
+  .hud {
+    margin-top: 14px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  button {
+    background: rgba(30, 41, 59, 0.85);
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.2s;
+  }
+  button:hover {
+    background: #38bdf8;
+    color: #0f172a;
+    border-color: #38bdf8;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas" width="960" height="540"></canvas>
+
+<div class="hud">
+  <button id="playPauseBtn">Pause</button>
+  <button onclick="jumpTo(0.0)">1. Maxwell Hexagon</button>
+  <button onclick="jumpTo(0.22)">2. 136-gon &amp; Rollers</button>
+  <button onclick="jumpTo(0.45)">3. Spring Washer (+1+∇)</button>
+  <button onclick="jumpTo(0.68)">4. Möbius Chain</button>
+  <button onclick="jumpTo(0.88)">5. Logarithmic Spiral</button>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const playPauseBtn = document.getElementById('playPauseBtn');
+
+let isPlaying = true;
+let progress = 0;
+const DURATION = 22000;
+let lastTime = performance.now();
+
+playPauseBtn.addEventListener('click', () => {
+  isPlaying = !isPlaying;
+  playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
+  if (isPlaying) lastTime = performance.now();
+});
+
+function jumpTo(p) { progress = p; }
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+function smoothstep(e0, e1, x) {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function project3D(x, y, z, rotX, rotY, rotZ, fov = 650) {
+  const x1 = x * Math.cos(rotZ) - y * Math.sin(rotZ);
+  const y1 = x * Math.sin(rotZ) + y * Math.cos(rotZ);
+  const y2 = y1 * Math.cos(rotX) - z * Math.sin(rotX);
+  const z2 = y1 * Math.sin(rotX) + z * Math.cos(rotX);
+  const x3 = x1 * Math.cos(rotY) + z2 * Math.sin(rotY);
+  const z3 = -x1 * Math.sin(rotY) + z2 * Math.cos(rotY);
+  const scale = fov / (fov + z3 + 350);
+  return {
+    x: canvas.width / 2 + x3 * scale,
+    y: canvas.height / 2 + y2 * scale,
+    scale: scale
+  };
+}
+
+function drawWasherModule(o) {
+  const steps = Math.max(6, Math.round(o.sides));
+  const totalAngle = Math.PI * 2 * (1 - o.gapFraction);
+  const startAngle = -totalAngle / 2 + o.phaseSpin;
+  const pOut = [], pIn = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const frac = i / steps;
+    const theta = startAngle + frac * totalAngle;
+    const zOffset = (frac - 0.5) * o.pitch;
+    const twist = frac * Math.PI * o.twistFlip;
+    const rO = o.radius + Math.cos(twist) * o.ribbonWidth * 0.5;
+    const rI = o.radius - Math.cos(twist) * o.ribbonWidth * 0.5;
+    const zT = Math.sin(twist) * o.ribbonWidth * 0.45;
+
+    pOut.push(project3D(o.cx + Math.cos(theta) * rO, o.cy + Math.sin(theta) * rO, o.cz + zOffset + zT, o.rx, o.ry, o.rz));
+    pIn.push(project3D(o.cx + Math.cos(theta) * rI, o.cy + Math.sin(theta) * rI, o.cz + zOffset - zT, o.rx, o.ry, o.rz));
+  }
+
+  ctx.save();
+  ctx.globalAlpha = o.alpha;
+  for (let i = 0; i < steps; i++) {
+    const hue = (195 + o.hueShift + (i / steps) * 45) % 360;
+    ctx.fillStyle = `hsla(${hue}, 85%, 58%, 0.28)`;
+    ctx.strokeStyle = `hsla(${hue}, 95%, 68%, 0.85)`;
+    ctx.lineWidth = Math.max(0.8, 1.5 * pOut[i].scale);
+    ctx.beginPath();
+    ctx.moveTo(pOut[i].x, pOut[i].y);
+    ctx.lineTo(pOut[i + 1].x, pOut[i + 1].y);
+    ctx.lineTo(pIn[i + 1].x, pIn[i + 1].y);
+    ctx.lineTo(pIn[i].x, pIn[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (o.gapFraction > 0.002) {
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(pOut[0].x, pOut[0].y, 4 * pOut[0].scale, 0, Math.PI * 2);
+    ctx.arc(pOut[steps].x, pOut[steps].y, 4 * pOut[steps].scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawMaxwellSurroundings(alpha, spinTime, mergeT) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const R = 115, hexDist = R * Math.sqrt(3);
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+
+  const sAlpha = alpha * (1 - smoothstep(0.0, 0.6, mergeT));
+  if (sAlpha > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = sAlpha * 0.45;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    for (let k = 0; k < 6; k++) {
+      const ang = (Math.PI / 6) + k * (Math.PI / 3);
+      const hx = cx + Math.cos(ang) * hexDist;
+      const hy = cy + Math.sin(ang) * hexDist;
+      ctx.beginPath();
+      for (let s = 0; s <= 6; s++) {
+        const a = s * (Math.PI / 3) + spinTime * 0.5;
+        const px = hx + Math.cos(a) * R, py = hy + Math.sin(a) * R;
+        s === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const numRollers = 18;
+  const rOrbit = lerp(R * 0.96, R, mergeT);
+  const rRad = lerp(11, 2.5, mergeT);
+  for (let i = 0; i < numRollers; i++) {
+    const dir = (i % 2 === 0) ? 1 : -1;
+    const oAng = (i / numRollers) * Math.PI * 2 + spinTime * 0.6 * (1 - mergeT * 0.7);
+    ctx.save();
+    ctx.translate(cx + Math.cos(oAng) * rOrbit, cy + Math.sin(oAng) * rOrbit);
+    ctx.rotate(-spinTime * 3.0 * dir);
+    ctx.strokeStyle = i % 2 === 0 ? '#f43f5e' : '#fbbf24';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(244,63,94,0.35)' : 'rgba(251,191,36,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, rRad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (mergeT < 0.85) {
+      ctx.beginPath();
+      ctx.moveTo(-rRad, 0); ctx.lineTo(rRad, 0);
+      ctx.moveTo(0, -rRad); ctx.lineTo(0, rRad);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function render(now) {
+  if (isPlaying) progress = (progress + (now - lastTime) / DURATION) % 1.0;
+  lastTime = now;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const t12 = smoothstep(0.16, 0.34, progress);
+  const t23 = smoothstep(0.38, 0.56, progress);
+  const t34 = smoothstep(0.60, 0.76, progress);
+  const t45 = smoothstep(0.78, 0.94, progress);
+  const spinTime = now * 0.001;
+
+  const sides = lerp(6, 136, t12);
+  const gap = lerp(0.0, 1 / 137, t23);
+  const pitch = lerp(0, 42, t23) * (1 - t45 * 0.3);
+  const tiltX = lerp(0, -1.08, t23) + lerp(0, -0.32, t34);
+  const rotY = lerp(0, 0.35, t23) + Math.sin(spinTime * 0.7) * 0.25 * t23;
+  const rWidth = lerp(6, 22, t23);
+  const twist = lerp(0, 1.0, t34);
+
+  drawMaxwellSurroundings(1 - smoothstep(0.35, 0.45, progress), spinTime, t12);
+
+  const mCount = Math.round(lerp(1, 16, t34));
+  for (let m = mCount - 1; m >= 0; m--) {
+    const decay = Math.pow(0.84, m * t45);
+    const spacing = lerp(0, 36, t34) * Math.pow(0.88, m * t45);
+    const swirlA = m * 0.65 - spinTime * (1.2 + t45 * 2.2);
+    const orbitR = lerp(0, 38, t45) * decay;
+
+    drawWasherModule({
+      sides: sides,
+      radius: 115 * decay,
+      gapFraction: gap,
+      pitch: pitch * decay,
+      cx: Math.cos(swirlA) * orbitR,
+      cy: Math.sin(swirlA) * orbitR,
+      cz: (m - (mCount - 1) * 0.35) * spacing,
+      rx: tiltX,
+      ry: rotY + (t45 * spinTime * 0.4),
+      rz: m * 0.22 * t34,
+      phaseSpin: (m % 2 === 0 ? 0 : Math.PI) * t34 + spinTime * (0.4 + t45 * 1.8),
+      twistFlip: twist,
+      ribbonWidth: rWidth * decay,
+      alpha: clamp(1 - m * 0.035, 0.25, 1.0),
+      hueShift: m * 14
+    });
+  }
+
+  let title = "", sub = "";
+  if (progress < 0.18) {
+    title = "I. Maxwell's Molecular Vortices (1861)";
+    sub = "Hexagonal elastic cells & counter-rotating idle wheels (rollers)";
+  } else if (progress < 0.38) {
+    title = `II. Convergence to ${Math.round(sides)}-gon`;
+    sub = "Polygonal vertices stabilize at 136 as counter-rotating rollers fuse into the ring";
+  } else if (progress < 0.60) {
+    title = "III. Spring Washer Prototype (136 + 1 + ∇)";
+    sub = "3D perspective reveals the 1-vertex split gap (+1) and axial pitch (∇)";
+  } else if (progress < 0.80) {
+    title = "IV. Möbius-Connected Module Chain";
+    sub = "Tilted modules link continuously with alternating torsional inversion";
+  } else {
+    title = "V. Pointed Logarithmic Spiral (Double Helix)";
+    sub = "Helical rotation drives logarithmic scaling — the dynamic propagation of spacetime";
+  }
+
+  ctx.save();
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '600 18px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillText(title, 28, 38);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '400 13.5px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillText(sub, 28, 60);
+  ctx.fillStyle = 'rgba(255,255,255,0.1)';
+  ctx.fillRect(0, canvas.height - 4, canvas.width, 4);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, canvas.height - 4, canvas.width * progress, 4);
+  ctx.restore();
+
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
